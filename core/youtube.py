@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -20,10 +21,14 @@ logger = logging.getLogger(__name__)
 YDL_BASE_OPTIONS = {
     "quiet": True,
     "no_warnings": True,
-    "extract_flat": False,
 }
 
-YDL_INFO_OPTIONS = {**YDL_BASE_OPTIONS, "extract_flat": True, "skip_download": True}
+YDL_INFO_OPTIONS = {
+    "quiet": True,
+    "no_warnings": True,
+    "extract_flat": "in_playlist",
+    "skip_download": True,
+}
 
 
 class _InfoFetchWorker(QThread):
@@ -53,6 +58,8 @@ class _InfoFetchWorker(QThread):
         with yt_dlp.YoutubeDL(YDL_INFO_OPTIONS) as ydl:
             info = ydl.extract_info(url, download=False)
 
+        if info is None:
+            raise DownloadError("Could not fetch video info. Check the URL.")
         if not isinstance(info, dict):
             raise DownloadError("Invalid URL or unsupported content.")
 
@@ -206,6 +213,20 @@ class YouTubeManager(QObject):
         }
         self._db_manager.add_download(entry)
         return download_id
+
+    def _build_download_options(self, save_path: str) -> dict[str, Any]:
+        """Build yt-dlp download options with ffmpeg-aware fallback."""
+        options: dict[str, Any] = {
+            "quiet": True,
+            "no_warnings": True,
+            "format": "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best[ext=webm]/best",
+            "merge_output_format": "mp4",
+            "outtmpl": str(Path(save_path) / "%(title)s.%(ext)s"),
+        }
+        if not shutil.which("ffmpeg"):
+            options["format"] = "best[ext=mp4]/best"
+            logger.warning("ffmpeg not found — falling back to single-stream format")
+        return options
 
 
 # END OF FILE

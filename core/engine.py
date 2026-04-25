@@ -8,6 +8,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+import certifi
 import requests
 from PyQt6.QtCore import QThread, pyqtSignal
 
@@ -25,8 +26,10 @@ from utils.helpers import format_eta
 logger = logging.getLogger(__name__)
 
 REQUEST_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (compatible; DownloadManager/1.0)",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    "Accept": "*/*",
     "Accept-Encoding": "identity",
+    "Connection": "keep-alive",
 }
 
 
@@ -86,6 +89,12 @@ class DownloadWorker(QThread):
                 self.status_changed.emit(self.download_id, STATUS_FAILED)
                 self.download_finished.emit(self.download_id, False, "Download cancelled")
                 return
+
+            final_size = self.save_path.stat().st_size if self.save_path.exists() else 0
+            if self._total_size > 0 and final_size != self._total_size:
+                raise RuntimeError(
+                    f"Incomplete download: expected {self._total_size} bytes, got {final_size} bytes"
+                )
 
             self._emit_progress_snapshot()
             self.status_changed.emit(self.download_id, STATUS_COMPLETED)
@@ -152,13 +161,14 @@ class DownloadWorker(QThread):
             headers=REQUEST_HEADERS,
             timeout=30,
             allow_redirects=True,
+            verify=certifi.where(),
         )
         response.raise_for_status()
 
         content_length = response.headers.get("Content-Length", "0")
         total_size = int(content_length) if content_length.isdigit() else 0
-        accept_ranges = response.headers.get("Accept-Ranges", "")
-        supports_resume = accept_ranges.lower() == "bytes"
+        accept_ranges = response.headers.get("Accept-Ranges", "none")
+        supports_resume = accept_ranges.lower() != "none"
         return total_size, supports_resume
 
     def _download_single_thread(self, supports_resume: bool) -> None:
@@ -181,6 +191,7 @@ class DownloadWorker(QThread):
             stream=True,
             timeout=30,
             allow_redirects=True,
+            verify=certifi.where(),
         )
         response.raise_for_status()
 
@@ -272,6 +283,7 @@ class DownloadWorker(QThread):
                 stream=True,
                 timeout=30,
                 allow_redirects=True,
+                verify=certifi.where(),
             )
             response.raise_for_status()
 
@@ -320,7 +332,7 @@ class DownloadWorker(QThread):
     def _wait_if_paused_or_cancelled(self) -> None:
         """Block while paused and exit quickly if cancellation is requested."""
         while not self._pause_event.is_set() and not self._cancel_event.is_set():
-            time.sleep(0.1)
+            self._pause_event.wait(timeout=0.1)
 
     def _add_downloaded_bytes(self, value: int) -> None:
         """Safely add downloaded byte count from any worker thread."""

@@ -512,7 +512,7 @@ class MainWindow(QMainWindow):
 
     def _is_minimize_to_tray_enabled(self) -> bool:
         """Return whether close action should minimize to tray."""
-        value = self._db_manager.get_setting("minimize_to_tray_on_close", "1")
+        value = self._db_manager.get_setting("minimize_to_tray", "0")
         return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
     def _quit_from_tray(self) -> None:
