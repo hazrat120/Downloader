@@ -1,0 +1,477 @@
+# ============================================================
+
+# DOWNLOAD MANAGER — CURSOR RULES
+
+# Project: IDM-like Desktop Download Manager (Python + PyQt6)
+
+# Read this file fully before writing ANY code.
+
+# ============================================================
+
+## PROJECT OVERVIEW
+
+A lightweight, local desktop download manager built with Python and PyQt6.
+Features: multi-threaded HTTP downloads, resume support, download queue,
+speed limiter, scheduler, YouTube playlist downloader (via yt-dlp).
+NO browser extension. NO cloud. Runs 100% locally on Windows and Linux.
+
+---
+
+## TECH STACK (DO NOT CHANGE)
+
+- Language : Python 3.11+
+- UI Framework : PyQt6
+- HTTP : requests + threading (built-in)
+- YouTube : yt-dlp
+- Database : SQLite3 (built-in)
+- Config : JSON file (config.json)
+- Packaging : PyInstaller (final step only)
+
+---
+
+## FOLDER STRUCTURE (STRICT — DO NOT DEVIATE)
+
+downloader/
+├── main.py # Entry point only — no logic here
+├── core/
+│ ├── **init**.py
+│ ├── engine.py # HTTP download logic (chunked, multi-thread, resume)
+│ ├── queue_manager.py # Download queue: add, remove, pause, resume, cancel
+│ ├── scheduler.py # Speed limits by time, auto-start/stop rules
+│ └── youtube.py # yt-dlp wrapper: single URL + playlist parser
+├── ui/
+│ ├── **init**.py
+│ ├── main_window.py # Main app window (QMainWindow)
+│ ├── queue_widget.py # Download list with progress bars (QTableWidget)
+│ ├── add_dialog.py # "Add download" popup dialog
+│ ├── youtube_dialog.py # YouTube/playlist URL dialog + video selector
+│ └── settings_dialog.py # Settings popup (save path, speed, scheduler)
+├── db/
+│ ├── **init**.py
+│ └── database.py # SQLite handler — all DB operations here
+├── utils/
+│ ├── **init**.py
+│ ├── helpers.py # Format bytes, speed, time — pure functions only
+│ └── constants.py # App-wide constants (VERSION, DB_PATH, etc.)
+├── assets/
+│ └── icons/ # .png icons for UI buttons
+├── config.json # User settings (auto-created on first run)
+├── requirements.txt
+└── README.md
+
+---
+
+## ARCHITECTURE RULES
+
+### Separation of Concerns (CRITICAL)
+
+- `core/` = pure logic. ZERO PyQt6 imports allowed in core/.
+- `ui/` = display only. UI never does HTTP requests or DB queries directly.
+- `db/` = all SQLite operations. No raw SQL anywhere else in the project.
+- `utils/` = stateless helper functions. No side effects.
+- Communication between core and UI: use PyQt6 Signals/Slots ONLY.
+
+### Signal/Slot Pattern (REQUIRED for all async operations)
+
+```python
+# CORRECT — emit signal from thread, connect to UI slot
+class DownloadWorker(QThread):
+    progress_updated = pyqtSignal(str, int, float)   # (download_id, percent, speed)
+    download_finished = pyqtSignal(str, bool, str)   # (download_id, success, message)
+    download_error = pyqtSignal(str, str)             # (download_id, error_msg)
+
+# WRONG — never call UI methods directly from a thread
+self.ui.progress_bar.setValue(50)  # NEVER DO THIS
+```
+
+### Threading Rules
+
+- Every download runs in its own QThread subclass.
+- Main thread = UI only. Never block the main thread.
+- Use threading.Event for pause/cancel control (not flags on objects).
+- Always implement cleanup in QThread.run() with try/except/finally.
+
+---
+
+## CODING STANDARDS
+
+### Python Style
+
+- PEP 8 strictly. Max line length: 100 chars.
+- Type hints on ALL function signatures.
+- Docstrings on every class and public method.
+- No single-letter variable names except loop counters (i, j).
+- Constants in UPPER_SNAKE_CASE in constants.py.
+
+### Naming Conventions
+
+```python
+# Classes
+class DownloadEngine:        # PascalCase
+class QueueManager:
+
+# Functions/methods
+def add_download(url: str):  # snake_case
+def get_speed_formatted():
+
+# Signals
+progress_updated = pyqtSignal(str, int)  # past_tense_verb
+download_finished = pyqtSignal(str, bool)
+
+# Constants (in constants.py only)
+APP_VERSION = "1.0.0"
+DB_PATH = "downloader.db"
+DEFAULT_CHUNK_SIZE = 1024 * 1024  # 1MB
+MAX_CONNECTIONS = 8
+```
+
+### Error Handling
+
+```python
+# ALWAYS use specific exceptions, never bare except
+try:
+    response = requests.get(url, timeout=30)
+    response.raise_for_status()
+except requests.exceptions.ConnectionError as e:
+    self.download_error.emit(download_id, f"Connection failed: {e}")
+except requests.exceptions.Timeout:
+    self.download_error.emit(download_id, "Connection timed out")
+except requests.exceptions.HTTPError as e:
+    self.download_error.emit(download_id, f"HTTP error {e.response.status_code}")
+
+# WRONG
+try:
+    ...
+except:          # bare except — NEVER
+    pass         # silent fail — NEVER
+except Exception as e:
+    print(e)     # print-only — NEVER use print() for errors
+```
+
+### Logging (use Python logging, never print)
+
+```python
+import logging
+logger = logging.getLogger(__name__)
+
+logger.debug("Starting download: %s", url)
+logger.info("Download complete: %s", filename)
+logger.warning("Retry attempt %d for %s", attempt, url)
+logger.error("Download failed: %s — %s", url, str(e))
+```
+
+---
+
+## UI / DESIGN RULES
+
+### Color Palette (use ONLY these colors)
+
+```python
+COLORS = {
+    "bg_primary":     "#1E1E2E",   # Main window background (dark)
+    "bg_secondary":   "#2A2A3E",   # Panel / sidebar background
+    "bg_card":        "#313147",   # Download item card background
+    "accent":         "#6C63FF",   # Primary accent (buttons, active items)
+    "accent_hover":   "#5A52E0",   # Hover state for accent
+    "success":        "#4CAF50",   # Completed downloads
+    "warning":        "#FFA726",   # Paused / queued
+    "error":          "#EF5350",   # Failed downloads
+    "text_primary":   "#FFFFFF",   # Main text
+    "text_secondary": "#A0A0B0",   # Labels, metadata
+    "border":         "#404055",   # Subtle borders
+    "progress_bg":    "#404055",   # Progress bar background
+    "progress_fill":  "#6C63FF",   # Progress bar fill
+}
+```
+
+### Fonts
+
+```python
+# Title / headings
+QFont("Segoe UI", 12, QFont.Weight.Bold)
+# Body / labels
+QFont("Segoe UI", 10, QFont.Weight.Normal)
+# Monospace (speed, size numbers)
+QFont("Consolas", 10)  # fallback: Courier New
+```
+
+### Spacing & Sizing
+
+- Window minimum size: 900 x 600 px
+- Toolbar height: 48px
+- Download item row height: 72px
+- Dialog padding: 20px
+- Button height: 36px, min-width: 100px
+- Border radius on cards: 8px
+- Border radius on buttons: 6px
+- Progress bar height: 8px
+
+### Stylesheet (QSS)
+
+- Write all QSS in a single `styles.py` file inside `ui/`.
+- Apply at app level: `app.setStyleSheet(MAIN_STYLESHEET)`.
+- Never use inline `setStyleSheet()` on individual widgets.
+- Use object names for specific overrides: `widget.setObjectName("primaryBtn")`.
+
+### UI Behavior Rules
+
+- All dialogs are modal (QDialog.exec()).
+- Show loading spinner (QMovie) during any operation > 200ms.
+- Every button must have a tooltip (setToolTip).
+- Keyboard shortcuts: Ctrl+N (add), Del (remove selected), Space (pause/resume).
+- Status bar shows: active downloads count, total speed, free disk space.
+- Double-click a completed download → open file in explorer.
+
+---
+
+## DATABASE RULES
+
+### Schema (database.py defines this — do not change column names)
+
+```sql
+CREATE TABLE downloads (
+    id          TEXT PRIMARY KEY,
+    url         TEXT NOT NULL,
+    filename    TEXT NOT NULL,
+    save_path   TEXT NOT NULL,
+    total_size  INTEGER DEFAULT 0,
+    downloaded  INTEGER DEFAULT 0,
+    status      TEXT DEFAULT 'queued',  -- queued|downloading|paused|completed|failed
+    speed       REAL DEFAULT 0.0,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    category    TEXT DEFAULT 'General',
+    is_youtube  INTEGER DEFAULT 0,
+    youtube_title TEXT,
+    error_msg   TEXT
+);
+
+CREATE TABLE settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+```
+
+### DB Access Pattern
+
+```python
+# ALWAYS use context manager for DB connections
+def get_download(self, download_id: str) -> dict | None:
+    with sqlite3.connect(self.db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        cursor = conn.execute(
+            "SELECT * FROM downloads WHERE id = ?", (download_id,)
+        )
+        row = cursor.fetchone()
+        return dict(row) if row else None
+```
+
+---
+
+## DOWNLOAD ENGINE RULES (core/engine.py)
+
+### Multi-Thread Chunked Download
+
+```python
+# Split file into N chunks, download in parallel threads
+# Default: 8 threads per file
+# Chunk size: 1MB default (configurable)
+# Resume: use HTTP Range header
+# Headers must include:
+{
+    "User-Agent": "Mozilla/5.0 (compatible; DownloadManager/1.0)",
+    "Accept-Encoding": "identity",  # disable gzip for accurate progress
+}
+```
+
+### Resume Logic
+
+- Always try HEAD request first to get Content-Length and check Accept-Ranges.
+- If file exists partially: use `Range: bytes={downloaded}-` header.
+- If server doesn't support ranges: restart from 0, overwrite file.
+- Save progress to DB every 2 seconds (not every chunk — too slow).
+
+### Speed Calculation
+
+```python
+# Rolling average over last 5 seconds — NOT instant speed
+# Update UI every 500ms via signal — not every chunk
+```
+
+---
+
+## YOUTUBE MODULE RULES (core/youtube.py)
+
+### yt-dlp Wrapper
+
+```python
+import yt_dlp
+
+YDL_BASE_OPTIONS = {
+    "quiet": True,
+    "no_warnings": True,
+    "extract_flat": False,
+}
+
+# For info extraction only (no download):
+YDL_INFO_OPTIONS = {**YDL_BASE_OPTIONS, "extract_flat": "in_playlist"}
+
+# For actual download:
+YDL_DOWNLOAD_OPTIONS = {
+    **YDL_BASE_OPTIONS,
+    "format": "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+    "outtmpl": "%(title)s.%(ext)s",
+    "progress_hooks": [self._progress_hook],
+}
+```
+
+### Playlist Handling
+
+1. First call: extract playlist info only (fast, no download).
+2. Show user a list of all videos with checkboxes.
+3. User selects which videos to download.
+4. Each selected video = one entry in the download queue.
+5. Download sequentially (not parallel) to avoid IP bans.
+
+---
+
+## COMMON CURSOR MISTAKES — AVOID THESE
+
+### Mistake 1: Putting logic in UI files
+
+```python
+# WRONG — in main_window.py
+def on_add_clicked(self):
+    response = requests.get(url)  # NO! Logic in UI
+
+# CORRECT
+def on_add_clicked(self):
+    self.queue_manager.add_download(url, save_path)  # UI calls core
+```
+
+### Mistake 2: Updating UI from a thread
+
+```python
+# WRONG
+class DownloadWorker(QThread):
+    def run(self):
+        self.progress_bar.setValue(50)  # CRASH — not thread-safe
+
+# CORRECT
+class DownloadWorker(QThread):
+    progress_updated = pyqtSignal(int)
+    def run(self):
+        self.progress_updated.emit(50)  # Signal to main thread
+```
+
+### Mistake 3: Not handling download IDs properly
+
+```python
+# WRONG — using URL as ID (URLs can repeat)
+download_id = url
+
+# CORRECT — UUID
+import uuid
+download_id = str(uuid.uuid4())
+```
+
+### Mistake 4: Blocking the event loop
+
+```python
+# WRONG — freezes UI
+def start_download(self):
+    time.sleep(5)  # UI freezes
+
+# CORRECT — use QThread or QTimer
+```
+
+### Mistake 5: Hardcoded paths
+
+```python
+# WRONG
+save_path = "C:/Downloads"
+
+# CORRECT
+from pathlib import Path
+save_path = Path.home() / "Downloads"
+```
+
+### Mistake 6: Global state
+
+```python
+# WRONG
+active_downloads = []  # module-level global
+
+# CORRECT — QueueManager owns its state
+class QueueManager:
+    def __init__(self):
+        self._downloads: dict[str, DownloadWorker] = {}
+```
+
+### Mistake 7: Missing requirements.txt update
+
+Every time a new package is used → add it to requirements.txt immediately.
+
+### Mistake 8: Skipping **init**.py
+
+Every folder under downloader/ MUST have an **init**.py file.
+
+### Mistake 9: Not closing DB connections
+
+Always use `with sqlite3.connect(...)` context manager. Never open without closing.
+
+### Mistake 10: Inline QSS on widgets
+
+Never call widget.setStyleSheet() directly. All styles go in ui/styles.py.
+
+---
+
+## PHASE-BY-PHASE BUILD ORDER
+
+Build in this order STRICTLY. Do not skip ahead.
+
+Phase 1 — Foundation
+
+- constants.py, helpers.py
+- database.py (schema + CRUD)
+- engine.py (single-thread HTTP download, no resume yet)
+- main_window.py (basic window, toolbar, empty queue list)
+- add_dialog.py (URL input, save path picker)
+- Wire: add URL → show in list → download → show progress
+
+Phase 2 — Full Download Features
+
+- Multi-thread chunks in engine.py
+- Resume support in engine.py
+- queue_manager.py (pause, resume, cancel, ordering)
+- queue_widget.py (proper progress bars, status icons, speed display)
+- Status bar (active count, total speed, disk space)
+
+Phase 3 — YouTube Support
+
+- youtube.py (yt-dlp wrapper, info extraction)
+- youtube_dialog.py (playlist viewer, video checkboxes, format picker)
+- Wire YouTube downloads into queue
+
+Phase 4 — Polish
+
+- scheduler.py (speed limits by time slot)
+- settings_dialog.py (all user preferences)
+- Keyboard shortcuts
+- System tray icon
+- Installer via PyInstaller
+
+---
+
+## PROMPT INSTRUCTIONS FOR CURSOR
+
+When I give you a prompt to build a part:
+
+1. Read this .cursorrules file first.
+2. Only build what the prompt asks. Do not add extra files.
+3. Keep all code in the correct file as per folder structure above.
+4. Follow all naming, color, and architecture rules exactly.
+5. At the end of each file, add a comment: # END OF FILE
+6. If you need to create a new file not in the structure, ASK first.
+7. Do not refactor files from previous phases unless asked.
+8. Every function must have a type hint and a one-line docstring.
