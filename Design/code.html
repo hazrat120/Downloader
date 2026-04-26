@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SwiftGet — Download Manager</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "on-background": "#e4e1ee",
+                        "surface-container-high": "#2a2933",
+                        "on-secondary-fixed": "#001f24",
+                        "on-tertiary-fixed": "#301400",
+                        "inverse-on-surface": "#302f39",
+                        "secondary": "#45d8ed",
+                        "secondary-fixed": "#98f0ff",
+                        "tertiary-fixed": "#ffdcc6",
+                        "on-secondary-container": "#00444d",
+                        "surface-variant": "#35343e",
+                        "secondary-container": "#00bacd",
+                        "surface-dim": "#13121b",
+                        "outline": "#918fa1",
+                        "primary-fixed": "#e3dfff",
+                        "inverse-primary": "#4f44e2",
+                        "inverse-surface": "#e4e1ee",
+                        "primary-fixed-dim": "#c4c0ff",
+                        "outline-variant": "#464555",
+                        "tertiary-fixed-dim": "#ffb785",
+                        "on-secondary-fixed-variant": "#004f58",
+                        "tertiary": "#ffb785",
+                        "on-primary-fixed-variant": "#3622ca",
+                        "on-secondary": "#00363d",
+                        "surface-container": "#1f1f28",
+                        "on-surface": "#e4e1ee",
+                        "error": "#ffb4ab",
+                        "error-container": "#93000a",
+                        "on-tertiary-container": "#461f00",
+                        "tertiary-container": "#db761f",
+                        "primary-container": "#8781ff",
+                        "on-error": "#690005",
+                        "on-tertiary": "#502500",
+                        "on-error-container": "#ffdad6",
+                        "surface-tint": "#c4c0ff",
+                        "surface-container-lowest": "#0e0d16",
+                        "surface-container-highest": "#35343e",
+                        "surface-container-low": "#1b1b24",
+                        "on-tertiary-fixed-variant": "#713700",
+                        "surface": "#13121b",
+                        "primary": "#c4c0ff",
+                        "surface-bright": "#393842",
+                        "on-surface-variant": "#c7c4d8",
+                        "secondary-fixed-dim": "#45d8ed",
+                        "on-primary-container": "#1b0091",
+                        "on-primary-fixed": "#100069",
+                        "background": "#13121b",
+                        "on-primary": "#2000a4"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "toolbar-height": "48px",
+                        "padding-standard": "12px",
+                        "sidebar-width": "200px",
+                        "unit": "4px",
+                        "table-row-height": "32px",
+                        "gutter": "1px",
+                        "padding-dense": "8px"
+                    },
+                    "fontFamily": {
+                        "table-cell": ["Segoe UI"],
+                        "status-code": ["Consolas"],
+                        "table-header": ["Segoe UI"],
+                        "header-title": ["Segoe UI"],
+                        "data-mono": ["Consolas"],
+                        "label-sm": ["Segoe UI"]
+                    },
+                    "fontSize": {
+                        "table-cell": ["12px", {"lineHeight": "16px", "fontWeight": "400"}],
+                        "status-code": ["10px", {"lineHeight": "12px", "fontWeight": "700"}],
+                        "table-header": ["12px", {"lineHeight": "16px", "letterSpacing": "0.02em", "fontWeight": "600"}],
+                        "header-title": ["14px", {"lineHeight": "20px", "fontWeight": "600"}],
+                        "data-mono": ["12px", {"lineHeight": "16px", "fontWeight": "400"}],
+                        "label-sm": ["11px", {"lineHeight": "14px", "fontWeight": "400"}]
+                    }
+                },
+            },
+        }
+    </script>
+<style>
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+            display: inline-block;
+            line-height: 1;
+            text-transform: none;
+            letter-spacing: normal;
+            word-wrap: normal;
+            white-space: nowrap;
+            direction: ltr;
+        }
+        body {
+            background-color: #13121b;
+            color: #e4e1ee;
+            overflow: hidden;
+        }
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #0f0f1a;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #2a2a3e;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #35343e;
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen font-table-cell text-table-cell">
+<!-- Native Windows Title Bar -->
+<div class="h-[32px] bg-[#08080F] flex items-center justify-between px-3 select-none drag-region">
+<div class="flex items-center gap-2">
+<span class="text-[11px] font-bold tracking-widest text-slate-400">SWIFTGET</span>
+<span class="text-[10px] text-slate-600">v2.4.0 (64-bit)</span>
+</div>
+<div class="flex items-center">
+<div class="px-4 py-2 hover:bg-surface-container-high transition-colors"><span class="material-symbols-outlined text-sm">minimize</span></div>
+<div class="px-4 py-2 hover:bg-surface-container-high transition-colors"><span class="material-symbols-outlined text-sm">check_box_outline_blank</span></div>
+<div class="px-4 py-2 hover:bg-red-600 transition-colors"><span class="material-symbols-outlined text-sm">close</span></div>
+</div>
+</div>
+<!-- TopNavBar (Menu + Toolbar Cluster) -->
+<header class="flex flex-col w-full h-[80px] z-50 px-0 bg-[#141420] border-b border-[#2A2A3E]">
+<!-- Menu Bar -->
+<nav class="flex items-center h-[28px] px-2 gap-4">
+<span class="text-white font-bold border-b-2 border-[#6C63FF] font-inter text-xs tracking-tight uppercase antialiased cursor-pointer">File</span>
+<span class="text-slate-400 font-medium hover:text-slate-200 font-inter text-xs tracking-tight uppercase antialiased cursor-pointer">Downloads</span>
+<span class="text-slate-400 font-medium hover:text-slate-200 font-inter text-xs tracking-tight uppercase antialiased cursor-pointer">View</span>
+<span class="text-slate-400 font-medium hover:text-slate-200 font-inter text-xs tracking-tight uppercase antialiased cursor-pointer">Options</span>
+<span class="text-slate-400 font-medium hover:text-slate-200 font-inter text-xs tracking-tight uppercase antialiased cursor-pointer">Help</span>
+</nav>
+<!-- Functional Toolbar -->
+<div class="flex items-center h-[52px] px-4 gap-6 bg-[#1A1A2E]/30">
+<button class="flex flex-col items-center justify-center gap-0.5 group hover:bg-[#1A1A2E] px-3 py-1 transition-colors">
+<span class="material-symbols-outlined text-primary" data-icon="add">add</span>
+<span class="text-[9px] uppercase font-bold tracking-tighter text-slate-400 group-hover:text-white">Add URL</span>
+</button>
+<button class="flex flex-col items-center justify-center gap-0.5 group hover:bg-[#1A1A2E] px-3 py-1 transition-colors">
+<span class="material-symbols-outlined text-green-400" data-icon="play_arrow">play_arrow</span>
+<span class="text-[9px] uppercase font-bold tracking-tighter text-slate-400 group-hover:text-white">Resume</span>
+</button>
+<button class="flex flex-col items-center justify-center gap-0.5 group hover:bg-[#1A1A2E] px-3 py-1 transition-colors">
+<span class="material-symbols-outlined text-orange-400" data-icon="pause">pause</span>
+<span class="text-[9px] uppercase font-bold tracking-tighter text-slate-400 group-hover:text-white">Pause</span>
+</button>
+<button class="flex flex-col items-center justify-center gap-0.5 group hover:bg-[#1A1A2E] px-3 py-1 transition-colors">
+<span class="material-symbols-outlined text-red-400" data-icon="delete">delete</span>
+<span class="text-[9px] uppercase font-bold tracking-tighter text-slate-400 group-hover:text-white">Delete</span>
+</button>
+<div class="h-8 w-px bg-[#2A2A3E]"></div>
+<button class="flex flex-col items-center justify-center gap-0.5 group hover:bg-[#1A1A2E] px-3 py-1 transition-colors">
+<span class="material-symbols-outlined text-slate-400 group-hover:text-white" data-icon="settings">settings</span>
+<span class="text-[9px] uppercase font-bold tracking-tighter text-slate-400 group-hover:text-white">Options</span>
+</button>
+<div class="ml-auto flex items-center bg-[#0F0F1A] border border-[#2A2A3E] px-2 py-1 gap-2 w-[240px]">
+<span class="material-symbols-outlined text-slate-500 text-sm">search</span>
+<input class="bg-transparent border-none focus:ring-0 text-xs w-full text-on-surface" placeholder="Search Downloads..." type="text"/>
+</div>
+</div>
+</header>
+<div class="flex flex-1 overflow-hidden">
+<!-- SideNavBar -->
+<aside class="w-[200px] flex flex-col bg-[#0F0F1A] border-r border-[#2A2A3E] select-none z-40">
+<div class="p-4">
+<div class="text-[10px] font-bold text-[#6C63FF] tracking-widest uppercase opacity-80">Library</div>
+<div class="text-[12px] font-extrabold text-slate-100 mt-1 uppercase">Management</div>
+</div>
+<div class="flex flex-col overflow-y-auto">
+<div class="bg-[#1A1A2E] text-white border-l-4 border-[#6C63FF] flex items-center px-4 py-2 cursor-pointer font-inter text-[11px] font-semibold tracking-wide">
+<span class="material-symbols-outlined mr-3 text-lg" data-icon="list">list</span> All Downloads
+                </div>
+<div class="text-slate-500 flex items-center px-4 py-2 hover:bg-[#1A1A2E]/50 cursor-pointer font-inter text-[11px] font-semibold tracking-wide hover:text-slate-200">
+<span class="material-symbols-outlined mr-3 text-lg" data-icon="download">download</span> Downloading
+                </div>
+<div class="text-slate-500 flex items-center px-4 py-2 hover:bg-[#1A1A2E]/50 cursor-pointer font-inter text-[11px] font-semibold tracking-wide hover:text-slate-200">
+<span class="material-symbols-outlined mr-3 text-lg" data-icon="check_circle">check_circle</span> Finished
+                </div>
+<div class="text-slate-500 flex items-center px-4 py-2 hover:bg-[#1A1A2E]/50 cursor-pointer font-inter text-[11px] font-semibold tracking-wide hover:text-slate-200">
+<span class="material-symbols-outlined mr-3 text-lg" data-icon="pause_circle">pause_circle</span> Paused
+                </div>
+<div class="text-slate-500 flex items-center px-4 py-2 hover:bg-[#1A1A2E]/50 cursor-pointer font-inter text-[11px] font-semibold tracking-wide hover:text-slate-200">
+<span class="material-symbols-outlined mr-3 text-lg" data-icon="error">error</span> Failed
+                </div>
+<div class="mt-6 px-4 mb-2">
+<div class="text-[10px] font-bold text-slate-600 tracking-widest uppercase">Categories</div>
+</div>
+<div class="text-slate-500 flex items-center px-4 py-2 hover:bg-[#1A1A2E]/50 cursor-pointer font-inter text-[11px] font-semibold tracking-wide hover:text-slate-200">
+<span class="material-symbols-outlined mr-3 text-lg" data-icon="folder">folder</span> File Types
+                </div>
+<div class="text-slate-500 flex items-center px-4 py-2 hover:bg-[#1A1A2E]/50 cursor-pointer font-inter text-[11px] font-semibold tracking-wide hover:text-slate-200">
+<span class="material-symbols-outlined mr-3 text-lg" data-icon="public">public</span> Sites
+                </div>
+</div>
+</aside>
+<!-- Main Content Area -->
+<main class="flex-1 flex flex-col bg-[#13121b] overflow-hidden">
+<!-- Filter Sub-Toolbar -->
+<div class="h-10 bg-[#141420] flex items-center px-2 border-b border-[#2A2A3E] gap-1">
+<button class="px-4 h-full border-b-2 border-primary text-primary font-bold text-[11px] uppercase tracking-wide">General</button>
+<button class="px-4 h-full text-slate-500 hover:text-slate-200 font-medium text-[11px] uppercase tracking-wide transition-colors">Speed Graph</button>
+<button class="px-4 h-full text-slate-500 hover:text-slate-200 font-medium text-[11px] uppercase tracking-wide transition-colors">Connections</button>
+<button class="px-4 h-full text-slate-500 hover:text-slate-200 font-medium text-[11px] uppercase tracking-wide transition-colors">Log</button>
+</div>
+<!-- Download List Table -->
+<div class="flex-1 overflow-auto custom-scrollbar">
+<table class="w-full border-collapse">
+<thead class="sticky top-0 bg-[#1A1A2E] z-10">
+<tr class="h-8 border-b border-[#2A2A3E]">
+<th class="w-8 px-2"><input class="form-checkbox bg-[#0F0F1A] border-[#2A2A3E] rounded-none focus:ring-0" type="checkbox"/></th>
+<th class="text-left font-table-header text-table-header px-2 border-r border-[#2A2A3E]/50 text-slate-400">FILENAME</th>
+<th class="text-left font-table-header text-table-header px-2 border-r border-[#2A2A3E]/50 text-slate-400 w-24">SIZE</th>
+<th class="text-left font-table-header text-table-header px-2 border-r border-[#2A2A3E]/50 text-slate-400 w-48">PROGRESS</th>
+<th class="text-left font-table-header text-table-header px-2 border-r border-[#2A2A3E]/50 text-slate-400 w-28">SPEED</th>
+<th class="text-left font-table-header text-table-header px-2 border-r border-[#2A2A3E]/50 text-slate-400 w-28">TIME LEFT</th>
+<th class="text-left font-table-header text-table-header px-2 border-r border-[#2A2A3E]/50 text-slate-400 w-32">STATUS</th>
+<th class="text-left font-table-header text-table-header px-2 text-slate-400">DESCRIPTION</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-[#2A2A3E]/30">
+<!-- Active Row -->
+<tr class="h-10 hover:bg-[#1A1A2E]/50 group transition-colors">
+<td class="px-2"><input class="form-checkbox bg-[#0F0F1A] border-[#2A2A3E] rounded-none focus:ring-0" type="checkbox"/></td>
+<td class="px-2 flex items-center h-10 gap-2 font-data-mono text-table-cell text-on-surface">
+<span class="material-symbols-outlined text-primary text-base" data-icon="memory">memory</span>
+                                ubuntu-24.04-desktop-amd64.iso
+                            </td>
+<td class="px-2 font-data-mono text-table-cell text-slate-400">4.5 GB</td>
+<td class="px-2">
+<div class="flex flex-col gap-1">
+<div class="w-full bg-[#1A1A2E] h-1.5 overflow-hidden">
+<div class="h-full bg-primary relative w-[74%]">
+<div class="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent animate-shimmer" style="background-size: 200% 100%; animation: shimmer 2s infinite linear;"></div>
+</div>
+</div>
+<div class="flex justify-between text-[10px] text-slate-500 font-data-mono">
+<span>74%</span>
+<span>3.2 GB / 4.5 GB</span>
+</div>
+</div>
+</td>
+<td class="px-2 font-data-mono text-table-cell text-green-400">12.4 MB/s</td>
+<td class="px-2 font-data-mono text-table-cell text-slate-300">02:14</td>
+<td class="px-2">
+<span class="bg-primary/20 text-primary px-2 py-0.5 text-[10px] border border-primary/50 font-bold uppercase tracking-tight">Active</span>
+</td>
+<td class="px-2 text-slate-500 truncate text-[11px]">Linux Distribution Image</td>
+</tr>
+<!-- Paused Row -->
+<tr class="h-10 hover:bg-[#1A1A2E]/50 group transition-colors">
+<td class="px-2"><input class="form-checkbox bg-[#0F0F1A] border-[#2A2A3E] rounded-none focus:ring-0" type="checkbox"/></td>
+<td class="px-2 flex items-center h-10 gap-2 font-data-mono text-table-cell text-on-surface">
+<span class="material-symbols-outlined text-orange-400 text-base" data-icon="folder_zip">folder_zip</span>
+                                node-v20.11.1-win-x64.zip
+                            </td>
+<td class="px-2 font-data-mono text-table-cell text-slate-400">32.4 MB</td>
+<td class="px-2">
+<div class="flex flex-col gap-1">
+<div class="w-full bg-[#1A1A2E] h-1.5">
+<div class="h-full bg-slate-600 w-[12%]"></div>
+</div>
+<div class="flex justify-between text-[10px] text-slate-500 font-data-mono">
+<span>12%</span>
+<span>4.1 MB / 32.4 MB</span>
+</div>
+</div>
+</td>
+<td class="px-2 font-data-mono text-table-cell text-slate-600">0.0 KB/s</td>
+<td class="px-2 font-data-mono text-table-cell text-slate-600">--:--</td>
+<td class="px-2">
+<span class="bg-orange-900/20 text-orange-400 px-2 py-0.5 text-[10px] border border-orange-400/50 font-bold uppercase tracking-tight">Paused</span>
+</td>
+<td class="px-2 text-slate-500 truncate text-[11px]">Runtime installer package</td>
+</tr>
+<!-- Completed Row -->
+<tr class="h-10 hover:bg-[#1A1A2E]/50 group transition-colors">
+<td class="px-2"><input class="form-checkbox bg-[#0F0F1A] border-[#2A2A3E] rounded-none focus:ring-0" type="checkbox"/></td>
+<td class="px-2 flex items-center h-10 gap-2 font-data-mono text-table-cell text-on-surface">
+<span class="material-symbols-outlined text-blue-400 text-base" data-icon="folder_zip">folder_zip</span>
+                                vscode-stable-x64-1.87.zip
+                            </td>
+<td class="px-2 font-data-mono text-table-cell text-slate-400">94.2 MB</td>
+<td class="px-2">
+<div class="flex flex-col gap-1">
+<div class="w-full bg-[#1A1A2E] h-1.5">
+<div class="h-full bg-green-500 w-full"></div>
+</div>
+<div class="flex justify-between text-[10px] text-slate-500 font-data-mono">
+<span>100%</span>
+<span>Complete</span>
+</div>
+</div>
+</td>
+<td class="px-2 font-data-mono text-table-cell text-slate-600">--</td>
+<td class="px-2 font-data-mono text-table-cell text-slate-600">--</td>
+<td class="px-2">
+<span class="bg-green-900/20 text-green-400 px-2 py-0.5 text-[10px] border border-green-400/50 font-bold uppercase tracking-tight">Done</span>
+</td>
+<td class="px-2 text-slate-500 truncate text-[11px]">Visual Studio Code IDE</td>
+</tr>
+<!-- Failed Row -->
+<tr class="h-10 hover:bg-[#1A1A2E]/50 group transition-colors">
+<td class="px-2"><input class="form-checkbox bg-[#0F0F1A] border-[#2A2A3E] rounded-none focus:ring-0" type="checkbox"/></td>
+<td class="px-2 flex items-center h-10 gap-2 font-data-mono text-table-cell text-on-surface">
+<span class="material-symbols-outlined text-purple-400 text-base" data-icon="movie">movie</span>
+                                Navjot-Ahuja-KHat.mp4
+                            </td>
+<td class="px-2 font-data-mono text-table-cell text-slate-400">0 B</td>
+<td class="px-2">
+<div class="flex flex-col gap-1">
+<div class="w-full bg-[#1A1A2E] h-1.5">
+<div class="h-full bg-red-500 w-[0%]"></div>
+</div>
+<div class="flex justify-between text-[10px] text-red-400 font-data-mono">
+<span>0%</span>
+<span>Error: Connection Lost</span>
+</div>
+</div>
+</td>
+<td class="px-2 font-data-mono text-table-cell text-slate-600">--</td>
+<td class="px-2 font-data-mono text-table-cell text-slate-600">--</td>
+<td class="px-2">
+<span class="bg-red-900/20 text-red-400 px-2 py-0.5 text-[10px] border border-red-400/50 font-bold uppercase tracking-tight">Failed</span>
+</td>
+<td class="px-2 text-slate-500 truncate text-[11px]">Video content file</td>
+</tr>
+</tbody>
+</table>
+</div>
+</main>
+</div>
+<!-- Footer / Status Bar -->
+<footer class="h-[28px] bg-[#08080F] border-t border-[#2A2A3E] flex items-center justify-between px-4 fixed bottom-0 left-0 w-full z-50">
+<div class="flex items-center gap-4">
+<div class="flex items-center gap-1.5">
+<div class="w-1.5 h-1.5 bg-green-500"></div>
+<span class="font-inter text-[10px] uppercase font-bold tracking-tighter text-[#6C63FF]">System Ready</span>
+</div>
+<div class="h-3 w-px bg-[#2A2A3E]"></div>
+<span class="font-inter text-[10px] uppercase font-bold tracking-tighter text-slate-500">Active: 1</span>
+<span class="font-inter text-[10px] uppercase font-bold tracking-tighter text-slate-500">Queued: 3</span>
+</div>
+<div class="flex items-center gap-6">
+<div class="flex items-center gap-1">
+<span class="material-symbols-outlined text-[12px] text-slate-500">speed</span>
+<span class="font-inter text-[10px] uppercase font-bold tracking-tighter text-slate-500">Total Speed: 12.4 MB/s</span>
+</div>
+<div class="flex items-center gap-1">
+<span class="material-symbols-outlined text-[12px] text-slate-500">hard_drive</span>
+<span class="font-inter text-[10px] uppercase font-bold tracking-tighter text-slate-500">Free Space: 500GB</span>
+</div>
+</div>
+</footer>
+<style>
+        @keyframes shimmer {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(100%); }
+        }
+    </style>
+</body></html>

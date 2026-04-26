@@ -1,4 +1,4 @@
-"""YouTube URL dialog with metadata fetch and selection UI."""
+"""Video URL dialog with metadata fetch and format selection UI."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from core.youtube import YouTubeManager
+from core.video_downloader import VideoDownloadManager
 from ui.styles import MAIN_STYLESHEET
 from utils.constants import DEFAULT_SAVE_PATH
 from utils.helpers import format_eta
@@ -58,27 +58,29 @@ class _ThumbnailWorker(QThread):
             self.failed.emit(self.target_id)
 
 
-class YouTubeDialog(QDialog):
-    """Dialog to fetch YouTube info and choose videos for download."""
+class VideoDialog(QDialog):
+    """Dialog to fetch and choose videos from many platforms."""
 
     def __init__(
         self,
-        youtube_manager: YouTubeManager | None = None,
+        video_manager: VideoDownloadManager | None = None,
         parent: QWidget | None = None,
     ) -> None:
         """Initialize dialog widgets and signal bindings."""
         super().__init__(parent)
-        self._youtube_manager = youtube_manager or YouTubeManager()
+        self._video_manager = video_manager or VideoDownloadManager()
         self._result: dict[str, Any] | None = None
         self._fetched_info: dict[str, Any] | None = None
         self._playlist_widgets: dict[str, dict[str, Any]] = {}
         self._thumbnail_workers: list[_ThumbnailWorker] = []
+        self._accepted = False
+        self._selected_videos: list[dict[str, str]] = []
         self._build_ui()
         self._connect_signals()
 
     def _build_ui(self) -> None:
-        """Build all YouTube dialog widgets and layout sections."""
-        self.setWindowTitle("Add YouTube")
+        """Build all dialog widgets and layout sections."""
+        self.setWindowTitle("Add Video Download")
         self.setModal(True)
         self.setMinimumSize(900, 620)
         self.setStyleSheet(MAIN_STYLESHEET)
@@ -87,15 +89,29 @@ class YouTubeDialog(QDialog):
         main_layout.setContentsMargins(20, 20, 20, 20)
         main_layout.setSpacing(12)
 
+        url_label = QLabel("Video URL")
+        url_label.setObjectName("secondaryLabel")
+        main_layout.addWidget(url_label)
+
         url_row = QHBoxLayout()
         self.url_input = QLineEdit()
-        self.url_input.setPlaceholderText("Paste YouTube video or playlist URL")
+        self.url_input.setPlaceholderText(
+            "Paste URL from YouTube, Facebook, TikTok, Instagram, Twitter/X, Vimeo, Reddit..."
+        )
         self.fetch_button = QPushButton("Fetch")
         self.fetch_button.setObjectName("primaryBtn")
-        self.fetch_button.setToolTip("Fetch YouTube metadata")
+        self.fetch_button.setToolTip("Fetch video metadata")
         url_row.addWidget(self.url_input, 1)
         url_row.addWidget(self.fetch_button)
         main_layout.addLayout(url_row)
+
+        platforms_label = QLabel(
+            "Supports: YouTube · Facebook · TikTok · Instagram · Twitter/X · "
+            "Vimeo · Reddit · Twitch · Dailymotion · SoundCloud · 1000+ more"
+        )
+        platforms_label.setObjectName("secondaryLabel")
+        platforms_label.setWordWrap(True)
+        main_layout.addWidget(platforms_label)
 
         self.spinner_label = QLabel("Loading...")
         self.spinner_label.setObjectName("secondaryLabel")
@@ -140,9 +156,7 @@ class YouTubeDialog(QDialog):
         playlist_layout.setSpacing(8)
         playlist_buttons = QHBoxLayout()
         self.select_all_button = QPushButton("Select All")
-        self.select_all_button.setToolTip("Select all playlist videos")
         self.deselect_all_button = QPushButton("Deselect All")
-        self.deselect_all_button.setToolTip("Deselect all playlist videos")
         playlist_buttons.addWidget(self.select_all_button)
         playlist_buttons.addWidget(self.deselect_all_button)
         playlist_buttons.addStretch(1)
@@ -156,54 +170,57 @@ class YouTubeDialog(QDialog):
         self.playlist_list.setMinimumHeight(220)
         playlist_layout.addWidget(self.playlist_list)
         info_layout.addWidget(self.playlist_container)
-
         main_layout.addWidget(self.info_panel)
         self.info_panel.hide()
 
-        save_path_label = QLabel("Save Path")
-        self.save_path_input = QLineEdit(str(DEFAULT_SAVE_PATH))
-        self.save_path_input.setClearButtonEnabled(True)
-        self.browse_button = QPushButton("Browse")
-        self.browse_button.setToolTip("Choose folder for downloaded videos")
-        save_path_row = QHBoxLayout()
-        save_path_row.setSpacing(8)
-        save_path_row.addWidget(self.save_path_input, 1)
-        save_path_row.addWidget(self.browse_button)
-        main_layout.addWidget(save_path_label)
-        main_layout.addLayout(save_path_row)
+        self.path_input = QLineEdit(str(DEFAULT_SAVE_PATH))
+        self.path_input.setClearButtonEnabled(True)
+        self.path_browse = QPushButton("Browse")
+        path_row = QHBoxLayout()
+        path_row.addWidget(self.path_input, 1)
+        path_row.addWidget(self.path_browse)
+        main_layout.addWidget(QLabel("Save Path"))
+        main_layout.addLayout(path_row)
 
-        quality_label = QLabel("Format / Quality")
-        self.quality_combo = QComboBox()
-        self.quality_combo.addItems(
-            ["Best Quality", "1080p MP4", "720p MP4", "480p MP4", "Audio Only (MP3)"]
-        )
-        main_layout.addWidget(quality_label)
-        main_layout.addWidget(self.quality_combo)
+        self.format_combo = QComboBox()
+        self.format_combo.setObjectName("formatCombo")
+        formats = [
+            ("Best Quality (MP4)", "best_mp4"),
+            ("1080p HD (MP4)", "1080p"),
+            ("720p (MP4)", "720p"),
+            ("480p (MP4)", "480p"),
+            ("360p (MP4)", "360p"),
+            ("Audio Only — MP3 320k", "mp3"),
+            ("Audio Only — M4A", "m4a"),
+            ("Audio Only — WAV", "wav"),
+            ("WebM (VP9)", "webm"),
+        ]
+        for label, value in formats:
+            self.format_combo.addItem(label, userData=value)
+        main_layout.addWidget(QLabel("Format / Quality"))
+        main_layout.addWidget(self.format_combo)
 
         action_row = QHBoxLayout()
         action_row.addStretch(1)
         self.download_button = QPushButton("Download")
         self.download_button.setObjectName("primaryBtn")
-        self.download_button.setToolTip("Add selected videos to queue")
         self.download_button.setEnabled(False)
         self.cancel_button = QPushButton("Cancel")
-        self.cancel_button.setToolTip("Close dialog without adding videos")
         action_row.addWidget(self.download_button)
         action_row.addWidget(self.cancel_button)
         main_layout.addLayout(action_row)
 
     def _connect_signals(self) -> None:
-        """Connect dialog actions and YouTube manager signals."""
+        """Connect dialog actions and manager signals."""
         self.fetch_button.clicked.connect(self._on_fetch_clicked)
-        self.browse_button.clicked.connect(self._browse_for_save_path)
+        self.path_browse.clicked.connect(self._browse_for_save_path)
         self.select_all_button.clicked.connect(self._select_all_playlist_items)
         self.deselect_all_button.clicked.connect(self._deselect_all_playlist_items)
         self.playlist_list.itemChanged.connect(self._update_selection_count)
         self.download_button.clicked.connect(self._on_download_clicked)
         self.cancel_button.clicked.connect(self.reject)
-
-        self._youtube_manager.info_fetched.connect(self._on_info_fetched)
-        self._youtube_manager.fetch_failed.connect(self._on_fetch_failed)
+        self._video_manager.info_fetched.connect(self._on_info_fetched)
+        self._video_manager.fetch_failed.connect(self._on_fetch_failed)
 
     def _build_spinner_movie(self) -> QMovie | None:
         """Create QMovie spinner instance if loading gif exists."""
@@ -217,34 +234,32 @@ class YouTubeDialog(QDialog):
         """Validate URL input and start asynchronous metadata fetch."""
         url_text = self.url_input.text().strip()
         if not url_text:
-            QMessageBox.warning(self, "Validation Error", "YouTube URL cannot be empty.")
+            QMessageBox.warning(self, "Validation Error", "Video URL cannot be empty.")
             return
         self._set_loading(True)
         self.info_panel.hide()
         self.download_button.setEnabled(False)
-        self._youtube_manager.fetch_info(url_text)
+        self._video_manager.fetch_info(url_text)
 
     def _on_info_fetched(self, payload: dict) -> None:
-        """Render fetched YouTube metadata in the appropriate view mode."""
+        """Render fetched metadata."""
         self._set_loading(False)
         self._fetched_info = payload
         self.info_panel.show()
         self.title_label.setText(str(payload.get("title", "Unknown Title")))
-
         if payload.get("type") == "playlist":
             self._show_playlist_info(payload)
         else:
             self._show_single_video_info(payload)
-
         self.download_button.setEnabled(True)
 
     def _on_fetch_failed(self, message: str) -> None:
-        """Display YouTube metadata fetch error to the user."""
+        """Display metadata fetch error."""
         self._set_loading(False)
         QMessageBox.warning(self, "Fetch Failed", message)
 
     def _set_loading(self, is_loading: bool) -> None:
-        """Toggle loading spinner visibility and fetch button enabled state."""
+        """Toggle loading state UI."""
         self.fetch_button.setEnabled(not is_loading)
         self.spinner_label.setVisible(is_loading)
         if self.spinner_movie is not None:
@@ -254,64 +269,51 @@ class YouTubeDialog(QDialog):
                 self.spinner_movie.stop()
 
     def _show_single_video_info(self, payload: dict) -> None:
-        """Populate single-video info panel fields and thumbnail."""
+        """Populate single video panel."""
         self.playlist_container.hide()
         self.single_info_container.show()
-        duration = int(payload.get("duration") or 0)
-        self.single_duration_label.setText(f"Duration: {format_eta(duration)}")
+        self.single_duration_label.setText(f"Duration: {format_eta(int(payload.get('duration') or 0))}")
         self.single_format_combo.clear()
         for item in payload.get("formats", []) or []:
             label = f"{item.get('quality', '')} {item.get('ext', '').upper()}".strip()
             self.single_format_combo.addItem(label, item.get("format_id", "best"))
-
         self.single_thumbnail_label.setText("Loading Thumbnail...")
         self.single_thumbnail_label.setPixmap(QPixmap())
         self._start_thumbnail_load("single", payload.get("thumbnail", ""))
 
     def _show_playlist_info(self, payload: dict) -> None:
-        """Populate playlist list with checkable entries and thumbnails."""
+        """Populate playlist list with selectable videos."""
         self.single_info_container.hide()
         self.playlist_container.show()
         self.playlist_list.blockSignals(True)
         self.playlist_list.clear()
         self._playlist_widgets.clear()
-
-        entries = payload.get("entries", []) or []
-        for entry in entries:
+        for entry in payload.get("entries", []) or []:
             video_id = str(entry.get("id", ""))
-            title = str(entry.get("title", "Untitled"))
-            duration = int(entry.get("duration") or 0)
-            duration_text = format_eta(duration)
-
             item = QListWidgetItem(self.playlist_list)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Checked)
             item.setData(Qt.ItemDataRole.UserRole, entry)
-            item.setSizeHint(item.sizeHint().expandedTo(self._playlist_item_size()))
-
-            item_widget = self._build_playlist_item_widget(video_id, title, duration_text)
-            self.playlist_list.setItemWidget(item, item_widget)
+            item.setSizeHint(QSize(160, 84))
+            widget = self._build_playlist_item_widget(
+                video_id,
+                str(entry.get("title", "Untitled")),
+                format_eta(int(entry.get("duration") or 0)),
+            )
+            self.playlist_list.setItemWidget(item, widget)
             self._start_thumbnail_load(video_id, str(entry.get("thumbnail", "")))
-
         self.playlist_list.blockSignals(False)
         self._update_selection_count()
 
-    def _build_playlist_item_widget(
-        self,
-        video_id: str,
-        title: str,
-        duration_text: str,
-    ) -> QWidget:
-        """Create playlist row widget showing thumbnail, title, and duration."""
+    def _build_playlist_item_widget(self, video_id: str, title: str, duration_text: str) -> QWidget:
+        """Create row widget for playlist entries."""
         row_widget = QWidget()
         row_layout = QHBoxLayout(row_widget)
         row_layout.setContentsMargins(6, 6, 6, 6)
         row_layout.setSpacing(8)
-
         thumb_label = QLabel("...")
         thumb_label.setFixedSize(120, 68)
         thumb_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
         text_layout = QVBoxLayout()
         title_label = QLabel(title)
         title_label.setWordWrap(True)
@@ -320,20 +322,13 @@ class YouTubeDialog(QDialog):
         text_layout.addWidget(title_label)
         text_layout.addWidget(duration_label)
         text_layout.addStretch(1)
-
         row_layout.addWidget(thumb_label)
         row_layout.addLayout(text_layout, 1)
         self._playlist_widgets[video_id] = {"thumbnail": thumb_label}
         return row_widget
 
-    def _playlist_item_size(self) -> Any:
-        """Return fixed size hint for playlist list row widgets."""
-        if self.playlist_list.count() > 0:
-            return QSize(160, max(84, self.playlist_list.sizeHintForRow(0)))
-        return QSize(160, 84)
-
     def _start_thumbnail_load(self, target_id: str, image_url: str) -> None:
-        """Start background thumbnail download for target widget id."""
+        """Download thumbnail in worker thread."""
         worker = _ThumbnailWorker(target_id, image_url)
         worker.loaded.connect(self._on_thumbnail_loaded)
         worker.failed.connect(self._on_thumbnail_failed)
@@ -342,7 +337,7 @@ class YouTubeDialog(QDialog):
         worker.start()
 
     def _on_thumbnail_loaded(self, target_id: str, pixmap: QPixmap) -> None:
-        """Apply loaded thumbnail pixmap to single or playlist target."""
+        """Render thumbnail into corresponding target widget."""
         scaled = pixmap.scaled(
             220 if target_id == "single" else 120,
             124 if target_id == "single" else 68,
@@ -359,7 +354,7 @@ class YouTubeDialog(QDialog):
             label.setText("")
 
     def _on_thumbnail_failed(self, target_id: str) -> None:
-        """Set fallback text when thumbnail could not be loaded."""
+        """Show fallback text when thumbnail download fails."""
         if target_id == "single":
             self.single_thumbnail_label.setText("No Thumbnail")
             return
@@ -368,52 +363,48 @@ class YouTubeDialog(QDialog):
             label.setText("No Thumbnail")
 
     def _select_all_playlist_items(self) -> None:
-        """Mark all playlist list entries as selected for download."""
+        """Select all playlist entries."""
         self.playlist_list.blockSignals(True)
         for index in range(self.playlist_list.count()):
-            item = self.playlist_list.item(index)
-            item.setCheckState(Qt.CheckState.Checked)
+            self.playlist_list.item(index).setCheckState(Qt.CheckState.Checked)
         self.playlist_list.blockSignals(False)
         self._update_selection_count()
 
     def _deselect_all_playlist_items(self) -> None:
-        """Unmark all playlist list entries from download selection."""
+        """Deselect all playlist entries."""
         self.playlist_list.blockSignals(True)
         for index in range(self.playlist_list.count()):
-            item = self.playlist_list.item(index)
-            item.setCheckState(Qt.CheckState.Unchecked)
+            self.playlist_list.item(index).setCheckState(Qt.CheckState.Unchecked)
         self.playlist_list.blockSignals(False)
         self._update_selection_count()
 
     def _update_selection_count(self) -> None:
-        """Refresh selected-count label for playlist selection state."""
+        """Refresh selected counter text."""
         total_count = self.playlist_list.count()
-        selected_count = 0
-        for index in range(total_count):
-            if self.playlist_list.item(index).checkState() == Qt.CheckState.Checked:
-                selected_count += 1
+        selected_count = sum(
+            1 for index in range(total_count) if self.playlist_list.item(index).checkState()
+            == Qt.CheckState.Checked
+        )
         self.selection_count_label.setText(f"{selected_count} of {total_count} selected")
 
     def _browse_for_save_path(self) -> None:
-        """Open directory picker and update save path input."""
+        """Open folder picker and update save path text."""
         selected_dir = QFileDialog.getExistingDirectory(
             self,
             "Select Save Folder",
-            self.save_path_input.text().strip() or str(DEFAULT_SAVE_PATH),
+            self.path_input.text().strip() or str(DEFAULT_SAVE_PATH),
         )
         if selected_dir:
-            self.save_path_input.setText(selected_dir)
+            self.path_input.setText(selected_dir)
 
     def _on_download_clicked(self) -> None:
-        """Validate current selection and finalize dialog result payload."""
+        """Validate selection and prepare accepted payload."""
         if self._fetched_info is None:
             return
-
-        save_path = self.save_path_input.text().strip()
-        if not save_path or not Path(save_path).exists():
+        save_path_text = self.path_input.text().strip()
+        if not save_path_text or not Path(save_path_text).exists():
             QMessageBox.warning(self, "Validation Error", "Save path does not exist.")
             return
-
         videos: list[dict[str, str]] = []
         if self._fetched_info.get("type") == "playlist":
             for index in range(self.playlist_list.count()):
@@ -422,10 +413,8 @@ class YouTubeDialog(QDialog):
                     continue
                 entry = item.data(Qt.ItemDataRole.UserRole) or {}
                 videos.append(
-                    {
-                        "url": self._normalize_video_url(str(entry.get("url", ""))),
-                        "title": str(entry.get("title", "Untitled")),
-                    }
+                    {"url": self._normalize_video_url(str(entry.get("url", ""))),
+                     "title": str(entry.get("title", "Untitled"))}
                 )
             if not videos:
                 QMessageBox.warning(self, "Validation Error", "Select at least one video.")
@@ -437,16 +426,17 @@ class YouTubeDialog(QDialog):
                     "title": str(self._fetched_info.get("title", "Untitled")),
                 }
             )
-
+        self._selected_videos = videos
         self._result = {
             "videos": videos,
-            "save_path": save_path,
-            "format": self.quality_combo.currentText(),
+            "save_path": Path(save_path_text),
+            "format": self.format_combo.currentData(),
         }
+        self._accepted = True
         self.accept()
 
     def _normalize_video_url(self, url: str) -> str:
-        """Normalize playlist entry URL/id into full watch URL."""
+        """Normalize playlist entries to direct URLs when possible."""
         cleaned = url.strip()
         if cleaned.startswith("http://") or cleaned.startswith("https://"):
             return cleaned
@@ -455,6 +445,14 @@ class YouTubeDialog(QDialog):
         return cleaned
 
     def get_result(self) -> dict[str, Any] | None:
-        """Return selected videos payload or None when dialog is cancelled."""
-        return self._result
+        """Return accepted payload or None when canceled."""
+        if self._accepted:
+            return {
+                "videos": self._selected_videos,
+                "save_path": Path(self.path_input.text()),
+                "format": self.format_combo.currentData(),
+            }
+        return None
+
+
 # END OF FILE

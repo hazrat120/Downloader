@@ -22,22 +22,30 @@ from PyQt6.QtGui import (
     QShortcut,
 )
 from PyQt6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QMenu,
     QMessageBox,
+    QPushButton,
     QSizePolicy,
     QSystemTrayIcon,
     QToolBar,
+    QVBoxLayout,
     QWidget,
 )
 
 from core.queue_manager import QueueManager
+from core.video_downloader import detect_platform, get_ffmpeg_executable
 from db.database import DatabaseManager
 from ui.add_dialog import AddDownloadDialog
+from ui.settings_dialog import SettingsDialog
 from ui.queue_widget import QueueWidget
-from ui.youtube_dialog import YouTubeDialog
+from ui.video_dialog import VideoDialog
 from utils.constants import DB_PATH, DEFAULT_SAVE_PATH, STATUS_DOWNLOADING
 from utils.helpers import format_bytes, format_speed, sanitize_filename
 
@@ -68,6 +76,7 @@ class MainWindow(QMainWindow):
         self._setup_tray_icon()
         self._setup_shortcuts()
         self._setup_timers()
+        self._check_dependencies()
 
     def _setup_window(self) -> None:
         """Configure base window properties."""
@@ -78,60 +87,144 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(self._window_icon)
 
     def _setup_toolbar(self) -> None:
-        """Create toolbar and actions on left/right sections."""
-        toolbar = QToolBar("Main Toolbar", self)
+        """Create toolbar layout with quick actions and search."""
+        toolbar = QToolBar("Main", self)
         toolbar.setMovable(False)
-        toolbar.setFloatable(False)
-        toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.addToolBar(toolbar)
 
-        add_url_action = QAction("Add URL", self)
-        add_url_action.setShortcut(QKeySequence("Ctrl+N"))
-        add_url_action.setToolTip("Add a new HTTP/HTTPS download")
-        add_url_action.triggered.connect(self._on_add_url_clicked)
-        toolbar.addAction(add_url_action)
+        title_label = QLabel("  SWIFTGET")
+        title_label.setObjectName("secondaryLabel")
+        toolbar.addWidget(title_label)
+        toolbar.addSeparator()
 
-        add_youtube_action = QAction("Add YouTube", self)
-        add_youtube_action.setToolTip("Add a YouTube video or playlist")
-        add_youtube_action.triggered.connect(self._on_add_youtube_clicked)
-        toolbar.addAction(add_youtube_action)
+        self.btn_add = QPushButton("ADD URL")
+        self.btn_add.setObjectName("primaryBtn")
+        self.btn_add.setShortcut("Ctrl+N")
+        self.btn_add.setToolTip("Add a new download (Ctrl+N)")
+        self.btn_add.clicked.connect(self._on_add_url)
+        toolbar.addWidget(self.btn_add)
 
-        start_all_action = QAction("Start All", self)
-        start_all_action.setToolTip("Resume all paused downloads")
-        start_all_action.triggered.connect(self._on_start_all_clicked)
-        toolbar.addAction(start_all_action)
+        self.btn_video = QPushButton("ADD VIDEO")
+        self.btn_video.setToolTip(
+            "Download from YouTube, Facebook, TikTok, Instagram and more"
+        )
+        self.btn_video.clicked.connect(self._on_add_video)
+        toolbar.addWidget(self.btn_video)
 
-        pause_all_action = QAction("Pause All", self)
-        pause_all_action.setToolTip("Pause all active downloads")
-        pause_all_action.triggered.connect(self._on_pause_all_clicked)
-        toolbar.addAction(pause_all_action)
+        toolbar.addSeparator()
 
-        clear_completed_action = QAction("Clear Completed", self)
-        clear_completed_action.setToolTip("Remove completed items from the queue view")
-        clear_completed_action.triggered.connect(self._on_clear_completed_clicked)
-        toolbar.addAction(clear_completed_action)
+        self.btn_pause_all = QPushButton("PAUSE")
+        self.btn_pause_all.setToolTip("Pause all active downloads")
+        self.btn_pause_all.clicked.connect(self._on_pause_all_clicked)
+        toolbar.addWidget(self.btn_pause_all)
+
+        self.btn_resume_all = QPushButton("RESUME")
+        self.btn_resume_all.setToolTip("Resume all paused downloads")
+        self.btn_resume_all.clicked.connect(self._on_start_all_clicked)
+        toolbar.addWidget(self.btn_resume_all)
 
         spacer = QWidget(self)
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         toolbar.addWidget(spacer)
 
-        self.search_input = QLineEdit(self)
-        self.search_input.setPlaceholderText("Search filename...")
-        self.search_input.setToolTip("Filter queue by filename")
-        self.search_input.setClearButtonEnabled(True)
-        self.search_input.textChanged.connect(self._on_search_text_changed)
-        self.search_input.setMinimumWidth(240)
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText("Search downloads...")
+        self.search_input.setFixedWidth(200)
+        self.search_input.textChanged.connect(self._filter_queue)
         toolbar.addWidget(self.search_input)
 
-        settings_action = QAction("Settings", self)
-        settings_action.setToolTip("Open application settings")
-        settings_action.triggered.connect(self._on_settings_clicked)
-        toolbar.addAction(settings_action)
+        toolbar.addSeparator()
+
+        self.btn_settings = QPushButton("OPTIONS")
+        self.btn_settings.setToolTip("Open application settings")
+        self.btn_settings.clicked.connect(self._open_settings)
+        toolbar.addWidget(self.btn_settings)
+
+        self.btn_clear_completed = QPushButton("CLEAR DONE")
+        self.btn_clear_completed.setToolTip("Remove completed items from queue view")
+        self.btn_clear_completed.clicked.connect(self._on_clear_completed_clicked)
+        toolbar.addWidget(self.btn_clear_completed)
+
+        menu_bar = self.menuBar()
+        menu_bar.clear()
+        menu_bar.addMenu("File")
+        menu_bar.addMenu("Downloads")
+        menu_bar.addMenu("View")
+        menu_bar.addMenu("Options")
+        menu_bar.addMenu("Help")
 
     def _setup_central_widget(self) -> None:
-        """Create queue widget and connect row-level action signals."""
-        self.queue_widget = QueueWidget(self)
-        self.setCentralWidget(self.queue_widget)
+        """Create professional layout with sidebar, filter bar, and queue table."""
+        root_widget = QWidget(self)
+        root_layout = QHBoxLayout(root_widget)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+
+        left_panel = QWidget(root_widget)
+        left_layout = QVBoxLayout(left_panel)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(0)
+        left_panel.setFixedWidth(200)
+
+        library_header = QLabel("LIBRARY")
+        library_header.setObjectName("secondaryLabel")
+        library_header.setContentsMargins(10, 8, 10, 2)
+        left_layout.addWidget(library_header)
+
+        management_header = QLabel("MANAGEMENT")
+        management_header.setContentsMargins(10, 0, 10, 8)
+        left_layout.addWidget(management_header)
+
+        self.sidebar_list = QListWidget(left_panel)
+        sidebar_entries = [
+            ("[ALL]  All Downloads", "all"),
+            ("[ACT]  Downloading", "downloading"),
+            ("[OK ]  Finished", "completed"),
+            ("[PAU]  Paused", "paused"),
+            ("[ERR]  Failed", "failed"),
+        ]
+        for label, key in sidebar_entries:
+            item = QListWidgetItem(label)
+            item.setData(Qt.ItemDataRole.UserRole, key)
+            self.sidebar_list.addItem(item)
+        self.sidebar_list.setCurrentRow(0)
+        self.sidebar_list.itemSelectionChanged.connect(self._on_sidebar_filter_changed)
+        left_layout.addWidget(self.sidebar_list, 1)
+
+        categories_header = QLabel("CATEGORIES")
+        categories_header.setObjectName("secondaryLabel")
+        categories_header.setContentsMargins(10, 8, 10, 4)
+        left_layout.addWidget(categories_header)
+
+        self.sidebar_category_list = QListWidget(left_panel)
+        for label in ["[TYP]  File Types", "[SIT]  Sites"]:
+            self.sidebar_category_list.addItem(QListWidgetItem(label))
+        self.sidebar_category_list.setFixedHeight(72)
+        left_layout.addWidget(self.sidebar_category_list)
+
+        root_layout.addWidget(left_panel)
+
+        right_panel = QWidget(root_widget)
+        right_layout = QVBoxLayout(right_panel)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.setSpacing(0)
+
+        self.view_bar = QFrame(right_panel)
+        view_layout = QHBoxLayout(self.view_bar)
+        view_layout.setContentsMargins(8, 2, 8, 2)
+        view_layout.setSpacing(4)
+        for title in ["GENERAL", "SPEED GRAPH", "CONNECTIONS", "LOG"]:
+            button = QPushButton(title)
+            button.setToolTip(f"View: {title}")
+            view_layout.addWidget(button)
+        view_layout.addStretch(1)
+        right_layout.addWidget(self.view_bar)
+
+        self.queue_widget = QueueWidget(right_panel)
+        right_layout.addWidget(self.queue_widget, 1)
+
+        root_layout.addWidget(right_panel, 1)
+        self.setCentralWidget(root_widget)
 
         self.queue_widget.pause_requested.connect(self._pause_download)
         self.queue_widget.resume_requested.connect(self._resume_download)
@@ -141,10 +234,27 @@ class MainWindow(QMainWindow):
         self.queue_widget.open_folder_requested.connect(self._open_download_folder)
         self.queue_widget.remove_requested.connect(self._remove_download)
 
+    def _on_sidebar_filter_changed(self) -> None:
+        """Apply sidebar status filter to queue rows."""
+        current_item = self.sidebar_list.currentItem()
+        if current_item is None:
+            self.queue_widget.set_status_filter("all")
+            return
+        status_key = str(current_item.data(Qt.ItemDataRole.UserRole) or "all")
+        self.queue_widget.set_status_filter(status_key)
+
     def _setup_status_bar(self) -> None:
         """Build status bar labels for active count, speed, and free disk."""
-        self.status_label = QLabel("↓ Active: 0   Speed: 0 B/s   Free: --")
-        self.statusBar().addPermanentWidget(self.status_label)
+        self.status_left_label = QLabel("SYSTEM READY")
+        self.status_active_label = QLabel("ACTIVE: 0")
+        self.status_queued_label = QLabel("QUEUED: 0")
+        self.status_speed_label = QLabel("TOTAL SPEED: 0 B/S")
+        self.status_free_label = QLabel("FREE SPACE: --")
+        self.statusBar().addWidget(self.status_left_label)
+        self.statusBar().addWidget(self.status_active_label)
+        self.statusBar().addWidget(self.status_queued_label)
+        self.statusBar().addPermanentWidget(self.status_speed_label)
+        self.statusBar().addPermanentWidget(self.status_free_label)
 
     def _setup_database(self) -> None:
         """Initialize SQLite manager for download metadata persistence."""
@@ -163,7 +273,7 @@ class MainWindow(QMainWindow):
     def _setup_shortcuts(self) -> None:
         """Create keyboard shortcuts for add, remove, and pause/resume actions."""
         self._add_shortcut = QShortcut(QKeySequence("Ctrl+N"), self)
-        self._add_shortcut.activated.connect(self._on_add_url_clicked)
+        self._add_shortcut.activated.connect(self._on_add_url)
 
         self._remove_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Delete), self)
         self._remove_shortcut.activated.connect(self._remove_selected_download)
@@ -171,7 +281,7 @@ class MainWindow(QMainWindow):
         self._pause_resume_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Space), self)
         self._pause_resume_shortcut.activated.connect(self._toggle_selected_pause_resume)
 
-    def _on_add_url_clicked(self) -> None:
+    def _on_add_url(self) -> None:
         """Open add dialog, create worker, and start the new download."""
         dialog = AddDownloadDialog(self)
         if dialog.exec() != AddDownloadDialog.DialogCode.Accepted:
@@ -179,6 +289,18 @@ class MainWindow(QMainWindow):
 
         result = dialog.get_result()
         if not result:
+            return
+
+        url_text = str(result.get("url", "")).strip()
+        platform = detect_platform(url_text)
+        if platform != "generic":
+            QMessageBox.warning(
+                self,
+                "Use Add Video",
+                "This URL is from a video platform and cannot be downloaded with Add URL.\n\n"
+                "Please use 'Add Video' for YouTube, Facebook, TikTok, Instagram, Twitter/X, "
+                "Vimeo, and similar sites.",
+            )
             return
 
         download_id = self._queue_manager.add(
@@ -189,10 +311,10 @@ class MainWindow(QMainWindow):
         )
         logger.info("Added new download: %s", download_id)
 
-    def _on_add_youtube_clicked(self) -> None:
-        """Open YouTube dialog and enqueue selected videos as queue items."""
-        dialog = YouTubeDialog(parent=self)
-        if dialog.exec() != YouTubeDialog.DialogCode.Accepted:
+    def _on_add_video(self) -> None:
+        """Open video dialog and enqueue selected entries."""
+        dialog = VideoDialog(parent=self)
+        if dialog.exec() != VideoDialog.DialogCode.Accepted:
             return
 
         result = dialog.get_result()
@@ -200,6 +322,7 @@ class MainWindow(QMainWindow):
             return
 
         videos = result.get("videos", [])
+        format_choice = str(result.get("format", "best_mp4"))
         save_path = str(result.get("save_path", ""))
         if not videos or not save_path:
             return
@@ -207,7 +330,16 @@ class MainWindow(QMainWindow):
         batch_ids: list[str] = []
         for video in videos:
             title = str(video.get("title", "youtube_video")).strip() or "youtube_video"
-            filename = f"{sanitize_filename(title)}.mp4"
+            extension = "mp4"
+            if format_choice == "mp3":
+                extension = "mp3"
+            elif format_choice == "m4a":
+                extension = "m4a"
+            elif format_choice == "wav":
+                extension = "wav"
+            elif format_choice == "webm":
+                extension = "webm"
+            filename = f"{sanitize_filename(title)}.{extension}"
             download_id = self._queue_manager.add(
                 url=str(video.get("url", "")),
                 save_path=save_path,
@@ -234,13 +366,10 @@ class MainWindow(QMainWindow):
         """Pause all currently running workers."""
         self._queue_manager.pause_all()
 
-    def _on_settings_clicked(self) -> None:
-        """Show placeholder message until settings dialog is implemented."""
-        QMessageBox.information(
-            self,
-            "Settings",
-            "Settings dialog will be added in Phase 4.",
-        )
+    def _open_settings(self) -> None:
+        """Open settings dialog and apply values when saved."""
+        dialog = SettingsDialog(self._db_manager, self._queue_manager, self)
+        dialog.exec()
 
     def _pause_download(self, download_id: str) -> None:
         """Pause one worker by its download identifier."""
@@ -316,9 +445,15 @@ class MainWindow(QMainWindow):
 
     def _on_queue_stats_updated(self, active_count: int, total_speed: float) -> None:
         """Update unified status bar text from queue manager stats signal."""
-        self.status_label.setText(
-            f"↓ Active: {active_count}   Speed: {format_speed(total_speed)}   Free: {self._disk_free_text}"
+        queued_count = sum(
+            1
+            for item in self._queue_manager.get_all()
+            if str(item.get("status", "")).strip().lower() == "queued"
         )
+        self.status_active_label.setText(f"ACTIVE: {active_count}")
+        self.status_queued_label.setText(f"QUEUED: {queued_count}")
+        self.status_speed_label.setText(f"TOTAL SPEED: {format_speed(total_speed)}")
+        self.status_free_label.setText(f"FREE SPACE: {self._disk_free_text}")
         self._tray_active = active_count > 0
 
     def _on_download_status_changed(self, download_id: str, status: str) -> None:
@@ -470,6 +605,10 @@ class MainWindow(QMainWindow):
         """Filter queue rows by filename as the user types."""
         self.queue_widget.set_search_filter(text)
 
+    def _filter_queue(self, text: str) -> None:
+        """Filter queue rows via toolbar search box."""
+        self._on_search_text_changed(text)
+
     def _on_clear_completed_clicked(self) -> None:
         """Remove completed rows from UI while preserving DB history."""
         cleared_count = self.queue_widget.clear_completed()
@@ -533,6 +672,24 @@ class MainWindow(QMainWindow):
             self._update_tray_show_hide_text()
             return
         event.accept()
+
+    def _check_dependencies(self) -> None:
+        """Check for optional but important dependencies on startup."""
+        if get_ffmpeg_executable():
+            return
+        msg = QMessageBox(self)
+        msg.setWindowTitle("Optional Dependency Missing")
+        msg.setIcon(QMessageBox.Icon.Warning)
+        msg.setText(
+            "<b>ffmpeg is not installed.</b><br><br>"
+            "Without ffmpeg, video quality will be limited and some formats (MP3, M4A) will "
+            "not work.<br><br>"
+            "<b>Windows:</b> Download from <a href='https://ffmpeg.org/download.html'>"
+            "ffmpeg.org</a> and add to system PATH.<br>"
+            "<b>Or easier:</b> Run in terminal: <code>winget install ffmpeg</code>"
+        )
+        msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+        msg.exec()
 
     def _build_app_icon(self, active: bool) -> QIcon:
         """Create app icon pixmap with accent square and download arrow."""

@@ -113,6 +113,19 @@ class SettingsDialog(QDialog):
         self.auto_start_checkbox.setChecked(True)
         layout.addRow("", self.auto_start_checkbox)
 
+        self.cookies_label = QLabel("Cookies file (for private videos):")
+        self.cookies_input = QLineEdit()
+        self.cookies_input.setPlaceholderText("Optional: path to cookies.txt from your browser")
+        self.cookies_browse = QPushButton("Browse")
+        self.cookies_browse.setToolTip("Select cookies.txt file")
+        self.cookies_browse.clicked.connect(self._browse_cookies)
+        cookies_row = QHBoxLayout()
+        cookies_row.addWidget(self.cookies_input, 1)
+        cookies_row.addWidget(self.cookies_browse)
+        cookies_widget = QWidget()
+        cookies_widget.setLayout(cookies_row)
+        layout.addRow(self.cookies_label, cookies_widget)
+
         return tab
 
     def _build_speed_tab(self) -> QWidget:
@@ -224,6 +237,7 @@ class SettingsDialog(QDialog):
         self.auto_start_checkbox.setChecked(
             self._to_bool(self._db_manager.get_setting("auto_start_queued_downloads", "1"))
         )
+        self.cookies_input.setText(self._db_manager.get_setting("cookies_path", ""))
 
         self.global_speed_limit_checkbox.setChecked(
             self._to_bool(self._db_manager.get_setting("speed_limit_enabled", "0"))
@@ -273,6 +287,7 @@ class SettingsDialog(QDialog):
             "max_connections_per_file": str(self.max_connections_spin.value()),
             "chunk_size_label": self.chunk_size_combo.currentText(),
             "auto_start_queued_downloads": "1" if self.auto_start_checkbox.isChecked() else "0",
+            "cookies_path": self.cookies_input.text().strip(),
             "speed_limit_enabled": "1" if self.global_speed_limit_checkbox.isChecked() else "0",
             "speed_limit_value": self.global_speed_input.text().strip() or "0",
             "speed_limit_unit": self.global_speed_unit_combo.currentText(),
@@ -314,6 +329,17 @@ class SettingsDialog(QDialog):
         """Convert HH:mm string into QTime with default fallback."""
         parsed = QTime.fromString(value, "HH:mm")
         return parsed if parsed.isValid() else QTime(0, 0)
+
+    def _browse_cookies(self) -> None:
+        """Select cookies.txt file for private site downloads."""
+        selected_file, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select cookies.txt",
+            str(Path.home()),
+            "Text Files (*.txt);;All Files (*)",
+        )
+        if selected_file:
+            self.cookies_input.setText(selected_file)
 
 
 # END OF FILE

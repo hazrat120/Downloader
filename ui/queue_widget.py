@@ -12,6 +12,7 @@ from PyQt6.QtGui import QColor, QFont
 from PyQt6.QtWidgets import (
     QApplication,
     QHBoxLayout,
+    QLabel,
     QMessageBox,
     QMenu,
     QProgressBar,
@@ -35,6 +36,15 @@ from utils.helpers import format_bytes, format_speed
 class QueueWidget(QWidget):
     """Render and manage the main download queue table."""
 
+    STATUS_CONFIG = {
+        "queued": {"text": "Queued", "bg": "#1E1E35", "fg": "#6B6B8A"},
+        "downloading": {"text": "Active", "bg": "#1A1A35", "fg": "#6C63FF"},
+        "paused": {"text": "Paused", "bg": "#2A1F10", "fg": "#FFA726"},
+        "completed": {"text": "Done", "bg": "#0F2A1A", "fg": "#4CAF50"},
+        "failed": {"text": "Failed", "bg": "#2A0F0F", "fg": "#EF5350"},
+        "merging": {"text": "Processing", "bg": "#1A1535", "fg": "#9B59B6"},
+    }
+
     pause_requested = pyqtSignal(str)
     resume_requested = pyqtSignal(str)
     cancel_requested = pyqtSignal(str)
@@ -54,6 +64,7 @@ class QueueWidget(QWidget):
         self._category_map: dict[str, str] = {}
         self._search_filter = ""
         self._category_filter = "All"
+        self._status_filter = "all"
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -78,9 +89,9 @@ class QueueWidget(QWidget):
         filter_layout.addStretch(1)
         layout.addLayout(filter_layout)
 
-        self.table = QTableWidget(0, 8, self)
+        self.table = QTableWidget(0, 9, self)
         self.table.setHorizontalHeaderLabels(
-            ["Filename", "Size", "Progress", "Speed", "ETA", "Status", "Date", "Actions"]
+            ["", "Filename", "Size", "Progress", "Speed", "Time Left", "Status", "Description", "Actions"]
         )
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -95,14 +106,15 @@ class QueueWidget(QWidget):
         self.table.setSortingEnabled(True)
 
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, header.ResizeMode.Stretch)
-        header.setSectionResizeMode(1, header.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(2, header.ResizeMode.Stretch)
-        header.setSectionResizeMode(3, header.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(0, header.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, header.ResizeMode.Stretch)
+        header.setSectionResizeMode(2, header.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(3, header.ResizeMode.Stretch)
         header.setSectionResizeMode(4, header.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(5, header.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(6, header.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(7, header.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(8, header.ResizeMode.ResizeToContents)
 
         layout.addWidget(self.table)
 
@@ -121,47 +133,52 @@ class QueueWidget(QWidget):
         self.table.setSortingEnabled(False)
         row_index = self.table.rowCount()
         self.table.insertRow(row_index)
-        self.table.setRowHeight(row_index, 72)
+        self.table.setRowHeight(row_index, 32)
         self._row_map[download_id] = row_index
         self._url_map[download_id] = url
         self._status_map[download_id] = STATUS_QUEUED
         self._filename_map[download_id] = filename
         self._category_map[download_id] = category or "General"
 
-        filename_item = QTableWidgetItem(filename)
+        select_item = QTableWidgetItem()
+        select_item.setFlags(
+            Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsUserCheckable
+        )
+        select_item.setCheckState(Qt.CheckState.Unchecked)
+        select_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.table.setItem(row_index, 0, select_item)
+
+        icon_prefix = self._icon_for_filename(filename)
+        filename_item = QTableWidgetItem(f"{icon_prefix} {filename}")
         filename_item.setData(Qt.ItemDataRole.UserRole, download_id)
         filename_item.setData(Qt.ItemDataRole.UserRole + 1, self._category_map[download_id])
         filename_item.setToolTip(url)
-        self.table.setItem(row_index, 0, filename_item)
+        self.table.setItem(row_index, 1, filename_item)
 
         size_item = QTableWidgetItem(format_bytes(0))
         size_item.setData(Qt.ItemDataRole.UserRole, 0)
         size_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.table.setItem(row_index, 1, size_item)
+        self.table.setItem(row_index, 2, size_item)
 
         progress_bar = QProgressBar()
         progress_bar.setValue(0)
         progress_bar.setTextVisible(False)
-        self.table.setCellWidget(row_index, 2, progress_bar)
+        self.table.setCellWidget(row_index, 3, progress_bar)
 
         speed_item = QTableWidgetItem("0 B/s")
         speed_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         speed_item.setFont(QFont("Consolas", 10))
-        self.table.setItem(row_index, 3, speed_item)
+        self.table.setItem(row_index, 4, speed_item)
 
         eta_item = QTableWidgetItem("--")
         eta_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.table.setItem(row_index, 4, eta_item)
+        self.table.setItem(row_index, 5, eta_item)
 
-        status_item = QTableWidgetItem()
-        status_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.table.setItem(row_index, 5, status_item)
+        self.table.setCellWidget(row_index, 6, self._make_status_badge(STATUS_QUEUED))
 
-        date_text = created_at.split("T")[0] if "T" in created_at else created_at or "--"
-        date_item = QTableWidgetItem(date_text)
-        date_item.setData(Qt.ItemDataRole.UserRole, created_at or "")
-        date_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.table.setItem(row_index, 6, date_item)
+        description_item = QTableWidgetItem(str(category or "General"))
+        description_item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.table.setItem(row_index, 7, description_item)
 
         actions_widget = QWidget()
         actions_layout = QHBoxLayout(actions_widget)
@@ -183,7 +200,7 @@ class QueueWidget(QWidget):
 
         actions_layout.addWidget(pause_button)
         actions_layout.addWidget(cancel_button)
-        self.table.setCellWidget(row_index, 7, actions_widget)
+        self.table.setCellWidget(row_index, 8, actions_widget)
         self.set_status(download_id, STATUS_QUEUED)
         self.table.setSortingEnabled(True)
         self._apply_filters()
@@ -195,15 +212,15 @@ class QueueWidget(QWidget):
         if row_index is None:
             return
 
-        progress_widget = self.table.cellWidget(row_index, 2)
+        progress_widget = self.table.cellWidget(row_index, 3)
         if isinstance(progress_widget, QProgressBar):
             progress_widget.setValue(max(0, min(100, percent)))
 
-        speed_item = self.table.item(row_index, 3)
+        speed_item = self.table.item(row_index, 4)
         if speed_item is not None:
             speed_item.setText(format_speed(speed))
 
-        eta_item = self.table.item(row_index, 4)
+        eta_item = self.table.item(row_index, 5)
         if eta_item is not None:
             eta_item.setText(eta or "--")
 
@@ -218,23 +235,9 @@ class QueueWidget(QWidget):
             return
 
         self._status_map[download_id] = status
-        status_item = self.table.item(row_index, 5)
-        if status_item is None:
-            return
+        self.table.setCellWidget(row_index, 6, self._make_status_badge(status))
 
-        colors = {
-            STATUS_QUEUED: ("#A0A0B0", "#1E1E2E"),
-            STATUS_DOWNLOADING: ("#6C63FF", "#FFFFFF"),
-            STATUS_PAUSED: ("#FFA726", "#1E1E2E"),
-            STATUS_COMPLETED: ("#404055", "#A0A0B0"),
-            STATUS_FAILED: ("#EF5350", "#FFFFFF"),
-        }
-        background_color, text_color = colors.get(status, ("#404055", "#FFFFFF"))
-        status_item.setText(status.capitalize())
-        status_item.setBackground(QColor(background_color))
-        status_item.setForeground(QColor(text_color))
-
-        for column in [0, 1, 3, 4, 6]:
+        for column in [1, 2, 4, 5, 7]:
             row_item = self.table.item(row_index, column)
             if row_item is None:
                 continue
@@ -243,7 +246,7 @@ class QueueWidget(QWidget):
             else:
                 row_item.setForeground(QColor("#FFFFFF"))
 
-        action_widget = self.table.cellWidget(row_index, 7)
+        action_widget = self.table.cellWidget(row_index, 8)
         if action_widget is not None:
             buttons = action_widget.findChildren(QPushButton)
             if buttons:
@@ -256,6 +259,25 @@ class QueueWidget(QWidget):
                     pause_button.setEnabled(False)
 
         self._apply_filters()
+
+    def _make_status_badge(self, status: str) -> QLabel:
+        """Create a colored pill badge for the given status."""
+        config = self.STATUS_CONFIG.get(status, self.STATUS_CONFIG["queued"])
+        badge = QLabel(f"  ● {config['text']}  ")
+        badge.setStyleSheet(
+            f"""
+        QLabel {{
+            background-color: {config['bg']};
+            color: {config['fg']};
+            border-radius: 0px;
+            padding: 2px 6px;
+            font-size: 10px;
+            font-weight: 600;
+        }}
+        """
+        )
+        badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        return badge
 
     def remove_download(self, download_id: str) -> None:
         """Remove one download row from the table and internal mappings."""
@@ -298,12 +320,17 @@ class QueueWidget(QWidget):
             button.style().polish(button)
         self._apply_filters()
 
+    def set_status_filter(self, status_filter: str) -> None:
+        """Set row visibility filter by status value."""
+        self._status_filter = status_filter.strip().lower()
+        self._apply_filters()
+
     def get_selected_id(self) -> str | None:
         """Return selected row download identifier if available."""
         selected_row = self.table.currentRow()
         if selected_row < 0:
             return None
-        item = self.table.item(selected_row, 0)
+        item = self.table.item(selected_row, 1)
         if item is None:
             return None
         return item.data(Qt.ItemDataRole.UserRole)
@@ -329,7 +356,7 @@ class QueueWidget(QWidget):
         if row_index < 0:
             return
 
-        item = self.table.item(row_index, 0)
+        item = self.table.item(row_index, 1)
         if item is None:
             return
         download_id = item.data(Qt.ItemDataRole.UserRole)
@@ -365,7 +392,7 @@ class QueueWidget(QWidget):
         """Rebuild internal row index map after table row removals or sorting."""
         self._row_map.clear()
         for row_index in range(self.table.rowCount()):
-            item = self.table.item(row_index, 0)
+            item = self.table.item(row_index, 1)
             if item is None:
                 continue
             download_id = item.data(Qt.ItemDataRole.UserRole)
@@ -376,7 +403,7 @@ class QueueWidget(QWidget):
         """Apply filename and category filters together."""
         self._rebuild_row_map()
         for row_index in range(self.table.rowCount()):
-            row_item = self.table.item(row_index, 0)
+            row_item = self.table.item(row_index, 1)
             if row_item is None:
                 continue
             download_id = row_item.data(Qt.ItemDataRole.UserRole)
@@ -384,9 +411,17 @@ class QueueWidget(QWidget):
                 continue
             filename = row_item.text().lower()
             category = self._category_map.get(download_id, "General")
+            status = self._status_map.get(download_id, STATUS_QUEUED).lower()
             matches_search = self._search_filter in filename
             matches_category = self._category_filter == "All" or category == self._category_filter
-            self.table.setRowHidden(row_index, not (matches_search and matches_category))
+            if self._status_filter == "all":
+                matches_status = True
+            else:
+                matches_status = status == self._status_filter
+            self.table.setRowHidden(
+                row_index,
+                not (matches_search and matches_category and matches_status),
+            )
 
     def _confirm_and_remove(self, download_id: str) -> None:
         """Show confirmation dialog before emitting remove request."""
@@ -404,7 +439,7 @@ class QueueWidget(QWidget):
         """Open completed file on row double-click."""
         if item.column() < 0:
             return
-        row_item = self.table.item(item.row(), 0)
+        row_item = self.table.item(item.row(), 1)
         if row_item is None:
             return
         download_id = row_item.data(Qt.ItemDataRole.UserRole)
@@ -448,6 +483,21 @@ class QueueWidget(QWidget):
             return True
         except OSError:
             return False
+
+    def _icon_for_filename(self, filename: str) -> str:
+        """Return compact symbol based on filename extension."""
+        extension = Path(filename).suffix.lower()
+        if extension in {".mp4", ".mkv", ".avi", ".webm"}:
+            return "[VID]"
+        if extension in {".mp3", ".wav", ".m4a", ".flac"}:
+            return "[AUD]"
+        if extension in {".zip", ".rar", ".7z", ".tar", ".gz"}:
+            return "[ZIP]"
+        if extension in {".iso", ".img"}:
+            return "[ISO]"
+        if extension in {".pdf", ".doc", ".docx", ".txt"}:
+            return "[DOC]"
+        return "[FILE]"
 
 
 # END OF FILE
